@@ -63,8 +63,8 @@ final class CouldNotBuildSitemap extends RuntimeException
     {
         return new self(
             'The cut of ['.$source.'] this call continues is no longer staged: a build, a cut started '
-            .'since, or a rebuild that found one of its parts outgrown dropped it. Start the cut anew '
-            .'without a state.'
+            .'since, a rebuild that found one of its parts outgrown, or a rebuild that cut the source '
+            .'from a part before the one the cut started at dropped it. Start the cut anew without a state.'
         );
     }
 

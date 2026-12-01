@@ -17,8 +17,8 @@ final readonly class SitemapRecut
      * @param  string  $source  the source the cut is of
      * @param  string|null  $next  the key the next part of the cut starts at, null once the cut is
      *                             done and its parts are served
-     * @param  int  $parts  how many parts the cut has written so far, every part of the source once
-     *                      it is done
+     * @param  int  $parts  the number of the last part the cut has written, so how many parts the
+     *                      source has up to it, and every part of the source once it is done
      * @param  list<SitemapPart>  $written  the parts the call that returned this wrote, without their
      *                                      bodies
      */
