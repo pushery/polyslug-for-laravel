@@ -32,7 +32,8 @@ use Throwable;
  * part again in place.
  *
  * recut() cuts a source anew over several writes, a few parts in each, for a source too large to
- * read in one: the new parts are staged beside the ones served, and the last write serves them.
+ * read in one: the new parts are staged beside the ones served, and the last write serves them. It
+ * can start from the part outgrown() names, the one a rebuild would cut the source anew from.
  *
  * The root, the sources and the storage belong to one sitemap, so each tenant of an application can
  * have its own: its own host in the index, its own records, its own rows or files. Two writes of one
@@ -123,6 +124,8 @@ final readonly class Sitemap
      * the part on that no longer fits its ceilings or emptied while others remain; a storage that
      * keeps no record of its parts has the whole sitemap written. A key no record carries any more
      * builds its part without that record, and a new key lands in the part whose range holds it.
+     * outgrown() names the part a cut would start from before anything is written, so a caller can
+     * cut from it in steps with recut() instead.
      *
      * @param  list<string>  $keys
      * @return list<SitemapPart> the parts written, without their bodies
@@ -132,6 +135,41 @@ final readonly class Sitemap
         $subject = $this->source($source) ?? throw CouldNotBuildSitemap::unknownSource($source);
 
         return $this->write(fn (): array => $this->rebuildFrom($this->storage->parts(), $subject, $keys));
+    }
+
+    /**
+     * The number of the part from which a rebuild over these keys would cut the source anew, or null
+     * where it would build each part that holds them in place. It reads the records of those parts
+     * and writes nothing.
+     *
+     * A caller that gets a number can run that cut in steps with recut(), from the part it names,
+     * instead of letting the rebuild cut in one write. Where the source has no parts the storage
+     * knows of, or its keys came out of byte order, the answer is 1: a rebuild cuts it anew whole.
+     *
+     * @param  list<string>  $keys
+     */
+    public function outgrown(string $source, array $keys): ?int
+    {
+        $subject = $this->source($source) ?? throw CouldNotBuildSitemap::unknownSource($source);
+        $parts = $this->partsOf($subject, $this->storage->parts() ?? []);
+
+        if ($parts === [] || in_array(null, array_map(static fn (SitemapPart $part): ?string => $part->startsAt, $parts), true)) {
+            return 1;
+        }
+
+        foreach ($this->holding($parts, $keys) as $position) {
+            $read = $this->reread($subject, $parts, $position);
+
+            if ($read === null) {
+                return 1;
+            }
+
+            if ($read === false) {
+                return $parts[$position]->number;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -145,17 +183,25 @@ final readonly class Sitemap
      * leaves the parts served as they were. A source whose keys come out of byte order is cut anew
      * whole in the call that finds them so, since no range of them can be read in steps.
      *
+     * A cut can start from a part of the source rather than its first, the one outgrown() names for
+     * one: the parts before it stay served as they are, and the cut writes the parts from its number
+     * on, the first of them starting where that part starts. Where the source serves no part with
+     * that number, the cut starts at its first part.
+     *
      * A rebuild while a cut runs builds again the new parts that hold its keys as well, and build()
-     * drops the cut.
+     * drops the cut. So does a rebuild that cuts the source in one write from a part before the one
+     * the cut started at, since that moves where the first part of the cut starts.
      *
      * @param  int  $parts  how many parts each call writes at most, at least 1
      * @param  SitemapRecut|null  $from  where the cut stands, as the previous call returned it, or
      *                                   null to start it
+     * @param  int|null  $fromPart  the number of the part a call without a state starts the cut at,
+     *                              the first where null; a call with a state goes on where it stands
      *
      * @throws CouldNotBuildSitemap where the storage cannot hold the new parts beside the ones it
      *                              serves, or the cut $from stands in was dropped
      */
-    public function recut(string $source, int $parts, ?SitemapRecut $from = null): SitemapRecut
+    public function recut(string $source, int $parts, ?SitemapRecut $from = null, ?int $fromPart = null): SitemapRecut
     {
         $subject = $this->source($source) ?? throw CouldNotBuildSitemap::unknownSource($source);
         $storage = $this->storage;
@@ -168,7 +214,7 @@ final readonly class Sitemap
             return new SitemapRecut($from->source, null, $from->parts);
         }
 
-        return $this->writeStep(fn (): SitemapRecut => $this->recutStep($subject, $storage, max(1, $parts), $from));
+        return $this->writeStep(fn (): SitemapRecut => $this->recutStep($subject, $storage, max(1, $parts), $from, $fromPart));
     }
 
     /**
@@ -347,7 +393,7 @@ final readonly class Sitemap
         $parts = $this->partsOf($source, $stored);
 
         if ($parts === [] || in_array(null, array_map(static fn (SitemapPart $part): ?string => $part->startsAt, $parts), true)) {
-            return $this->cut($source);
+            return $this->cutServed($source);
         }
 
         $written = [];
@@ -356,19 +402,39 @@ final readonly class Sitemap
             $refreshed = $this->refresh($source, $parts, $position);
 
             if ($refreshed === null) {
-                return $this->cut($source);
+                return $this->cutServed($source);
             }
 
             // From the part that outgrew or emptied on, every part is cut anew, the ones that hold
             // the keys still ahead among them.
             if ($refreshed === false) {
-                return [...$written, ...$this->cut($source, $parts[$position])];
+                return [...$written, ...$this->cutServed($source, $parts[$position])];
             }
 
             array_push($written, ...$refreshed);
         }
 
         return $written;
+    }
+
+    /**
+     * Cuts a source that is served anew, whole or from one of its parts, and drops a cut of it over
+     * several writes that started at a later part: the parts that cut stages start where a served
+     * part started, and this cut moves where the served parts start.
+     *
+     * @return list<SitemapPart> the parts written, without their bodies
+     */
+    private function cutServed(SitemapSource $source, ?SitemapPart $from = null): array
+    {
+        if ($this->storage instanceof StagesSitemapParts) {
+            $staged = $this->storage->staged($source->name());
+
+            if ($staged !== [] && $staged[0]->number > ($from->number ?? 1)) {
+                $this->storage->discard($source->name());
+            }
+        }
+
+        return $this->cut($source, $from);
     }
 
     /**
@@ -443,6 +509,42 @@ final readonly class Sitemap
      */
     private function refresh(SitemapSource $source, array $parts, int $position, ?StagesSitemapParts $stage = null): array|false|null
     {
+        $read = $this->reread($source, $parts, $position);
+
+        if (! is_array($read)) {
+            return $read;
+        }
+
+        [$entries, $lastModified] = $read;
+        $part = $parts[$position];
+
+        if ($stage instanceof StagesSitemapParts) {
+            return $entries === [] ? false : [$this->staging($stage, $source->name(), $part->number, $part->startsAt ?? '', $entries, $lastModified)];
+        }
+
+        if ($entries === []) {
+            $this->storage->trim($source->name(), 0);
+
+            return [];
+        }
+
+        return [$this->put($source->name(), $part->number, $part->startsAt, $entries, $lastModified)];
+    }
+
+    /**
+     * Reads the records the range of one part holds now, and whether the part can still hold them.
+     *
+     * @param  list<SitemapPart>  $parts  of the source, in the order of their numbers
+     * @return array{list<string>, DateTimeInterface|null}|false|null the entries of its records and
+     *                                                                when the last of them changed;
+     *                                                                false where the part outgrew
+     *                                                                its ceilings or emptied while
+     *                                                                others of its source remain,
+     *                                                                and null where its keys came
+     *                                                                out of byte order
+     */
+    private function reread(SitemapSource $source, array $parts, int $position): array|false|null
+    {
         $part = $parts[$position];
         $next = $parts[$position + 1] ?? null;
         $entries = [];
@@ -479,26 +581,17 @@ final readonly class Sitemap
             return false;
         }
 
-        if ($stage instanceof StagesSitemapParts) {
-            return $entries === [] ? false : [$this->staging($stage, $source->name(), $part->number, $part->startsAt ?? '', $entries, $lastModified)];
-        }
-
-        if ($entries === []) {
-            $this->storage->trim($source->name(), 0);
-
-            return [];
-        }
-
-        return [$this->put($source->name(), $part->number, $part->startsAt, $entries, $lastModified)];
+        return [$entries, $lastModified];
     }
 
     /**
-     * One write of a cut over several: stages at most $limit parts from where the cut stands, and
-     * serves them once the source ends.
+     * One write of a cut over several: stages at most $limit parts from where the cut stands, or from
+     * the part numbered $fromPart for a cut that starts, and serves them once the source ends.
      */
-    private function recutStep(SitemapSource $source, StagesSitemapParts $storage, int $limit, ?SitemapRecut $from): SitemapRecut
+    private function recutStep(SitemapSource $source, StagesSitemapParts $storage, int $limit, ?SitemapRecut $from, ?int $fromPart): SitemapRecut
     {
         $name = $source->name();
+        $served = $this->partsOf($source, $this->storage->parts() ?? []);
 
         if ($from instanceof SitemapRecut) {
             $cursor = $this->cursorOf($storage->staged($name));
@@ -510,15 +603,16 @@ final readonly class Sitemap
             $number = $cursor->number;
             $startsAt = (string) $from->next;
         } else {
+            // A cut from a later part starts where that part starts, and the parts before it stay.
             $storage->discard($name);
-            $number = 1;
-            $startsAt = '';
+            $start = $this->numbered($served, $fromPart);
+            $number = $start->number ?? 1;
+            $startsAt = $start->startsAt ?? '';
         }
 
         // Ranges read in steps hold only where the keys come in byte order. Where the parts served
         // already say they do not, or a step finds that they do not, the source is cut anew whole
         // here, and nothing of the cut that ran is kept.
-        $served = $this->partsOf($source, $this->storage->parts() ?? []);
         $step = in_array(null, array_map(static fn (SitemapPart $part): ?string => $part->startsAt, $served), true)
             ? null
             : $this->stageFrom($source, $storage, $number, $startsAt, $limit);
@@ -545,6 +639,23 @@ final readonly class Sitemap
         $storage->stage(new SitemapPart($name, $parts + 1, $next, 0, null, self::urlset([])));
 
         return new SitemapRecut($name, $next, $parts, $written);
+    }
+
+    /**
+     * The served part a cut that starts from part $number starts at, where the source serves one
+     * with that number and knows where it starts; null for a cut from the first part.
+     *
+     * @param  list<SitemapPart>  $served  of one source
+     */
+    private function numbered(array $served, ?int $number): ?SitemapPart
+    {
+        foreach ($served as $part) {
+            if ($part->number === $number && $part->startsAt !== null) {
+                return $part;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -605,7 +716,8 @@ final readonly class Sitemap
     /**
      * Builds again the staged parts of a running cut that hold the keys, so a record that changes on
      * the way reaches the new parts as well as the ones served. A key past where the cut has come is
-     * read when it gets there. A staged part that no longer fits its ceilings, empties, or reads its
+     * read when it gets there, and a key before the part it started at lies in a part that stays
+     * served. A staged part that no longer fits its ceilings, empties, or reads its
      * keys out of byte order drops the running cut, whose next call then throws.
      *
      * @param  list<string>  $keys
@@ -619,8 +731,9 @@ final readonly class Sitemap
             return;
         }
 
+        $since = (string) ($staged[0] ?? $cursor)->startsAt;
         $until = (string) $cursor->startsAt;
-        $behind = array_values(array_filter($keys, static fn (string $key): bool => strcmp($key, $until) < 0));
+        $behind = array_values(array_filter($keys, static fn (string $key): bool => strcmp($key, $since) >= 0 && strcmp($key, $until) < 0));
 
         foreach ($this->holding($staged, $behind) as $position) {
             if (! is_array($this->refresh($source, $staged, $position, $storage))) {

@@ -1456,7 +1456,9 @@ trait HasPolyslug
      * reaches neither this query nor the gate. Both rows may legally hold the slug, because
      * the unique index is scope-bound too; the lookup then returns whichever sorts first.
      * A nested path is the exception, because its ancestor part names the parent:
-     * polyslugPickByPath() reads it.
+     * polyslugPickByPath() reads it. A slug without a path addresses a record at the top
+     * level, so a holder without a parent answers before a newer namesake below another
+     * record, whose own address carries its parent's path.
      *
      * Override polyslugResolutionScope() to hand the scope over. With
      * `polyslug.resolution.require_scope` enabled, a scope-bound model whose caller names
@@ -1502,6 +1504,7 @@ trait HasPolyslug
             ->all();
 
         $candidates = [];
+        $below = null;
 
         foreach ($ids as $id) {
             $model = $this->polyslugResolveByKey($id);
@@ -1511,13 +1514,22 @@ trait HasPolyslug
             }
 
             if (! str_contains($value, '/')) {
-                return $model;
+                // The newest holder below another record answers only when no holder at the
+                // top level follows. A model that does not nest has no parent, so its first
+                // holder answers at once, as before.
+                if ($model->polyslugParent() === null) {
+                    return $model;
+                }
+
+                $below ??= $model;
+
+                continue;
             }
 
             $candidates[] = $model;
         }
 
-        return $this->polyslugPickByPath($candidates, $value);
+        return $below ?? $this->polyslugPickByPath($candidates, $value);
     }
 
     /**
@@ -2142,9 +2154,9 @@ trait HasPolyslug
         foreach ($config->scope as $column) {
             $value = $this->polyslugColumnValue($columnValues[$column] ?? null);
 
-            // The cast states the intent; it does not change the result. Concatenation coerces
-            // every scalar to the same string either way, so this is for the reader and the
-            // analyzer rather than for the key.
+            // The cast gives every scalar the string the key is built from. Concatenation would
+            // coerce it the same way, but the escaped form below hands each value to
+            // rawurlencode(), which takes a string only.
             $values[] = is_scalar($value) ? (string) $value : '';
         }
 

@@ -4,6 +4,22 @@ All notable changes to `pushery/polyslug-for-laravel` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-12-01
+
+### ⚠️ Breaking
+
+- **`StagesSitemapParts::promote()` keeps a served part that no staged part replaces.** It serves each staged part numbered up to the count in place of the served part with its number and removes the served parts above the count, so a cut that starts from a later part keeps the parts before it. A cut from the first part promotes as before.
+
+  **Upgrade:** a storage of your own that implements `StagesSitemapParts` removes only the served parts that a staged part replaces and the ones above the count. `DatabaseSitemapStorage` does so already.
+
+### ✨ Added
+
+- **The cut a rebuild would make can run in steps from the part that outgrew.** `Sitemap::outgrown($source, $keys)` reads the parts that hold the keys and writes nothing. It answers with the number of the part from which `rebuild()` would cut the source anew, or `null` where it would build each part in place. `recut()` takes that number as `fromPart`: the parts before it stay served, and the cut writes the parts from its number on, a few in each call. A part that outgrows early in a large source is then cut in several writes instead of one.
+
+### 🐛 Fixed
+
+- **A record at the top level answers at its own slug-only address when a newer record below another one has the same slug.** With `scope: 'parent_id'`, `/phones` resolved to the newest holder of the slug, so when a category called Phones under Electronics was the newer one, the address of the top-level Phones redirected to `/electronics/phones`. A slug without a path now answers with its holder at the top level first, and only without one does it redirect to the newest holder below a parent, as before.
+
 ## [0.31.0] - 2026-11-28
 
 ### ✨ Added
@@ -1276,7 +1292,8 @@ leak-safe encoded IDs, self-healing canonical redirects, per-locale slugs + href
 - `Polyslug::isValidSlug()` now rejects slugs containing a trailing newline.
 - `RawIdEncoder` rejects non-canonical leading-zero tokens (e.g. `007`), so each record has a single canonical URL — consistent with `SqidsEncoder`.
 
-[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.30.3...v0.31.0
 [0.30.3]: https://github.com/pushery/polyslug-for-laravel/compare/v0.30.2...v0.30.3
 [0.30.2]: https://github.com/pushery/polyslug-for-laravel/compare/v0.30.1...v0.30.2

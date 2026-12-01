@@ -24,8 +24,8 @@ use Polyslug\Contracts\StagesSitemapParts;
  * Each part is served as `<source>-<number>.xml`.
  *
  * The parts of a cut that runs over several writes wait in the same table, under their source's
- * name with `:staged:` in front. parts() and body() never read them, and promote() serves them in
- * place of the source's parts.
+ * name with `:staged:` in front. parts() and body() never read them, and promote() serves each in
+ * place of the source's part with its number.
  */
 final class DatabaseSitemapStorage implements SitemapStorage, StagesSitemapParts
 {
@@ -139,7 +139,11 @@ final class DatabaseSitemapStorage implements SitemapStorage, StagesSitemapParts
 
     public function promote(string $source, int $parts): void
     {
-        $this->rows()->where('source', $source)->delete();
+        $staged = $this->rows()->where('source', self::STAGED.$source)->where('number', '<=', $parts)->pluck('number')->all();
+
+        // Read first and deleted by value: MySQL refuses a delete whose condition reads its own table.
+        $this->rows()->where('source', $source)->where('number', '>', $parts)->delete();
+        $this->rows()->where('source', $source)->whereIn('number', $staged)->delete();
         $this->rows()->where('source', self::STAGED.$source)->where('number', '<=', $parts)->update(['source' => $source]);
         $this->discard($source);
     }
