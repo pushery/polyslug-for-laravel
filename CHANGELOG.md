@@ -4,6 +4,12 @@ All notable changes to `pushery/polyslug-for-laravel` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2026-12-05
+
+### ✨ Added
+
+- **A sitemap source reads the rows of a type it is given as a model through that model's resolution gate.** `SluggableSource` takes a model beside a class name among its types, and asks the gate of that model, `polyslugResolveQuery()`, where it asked a new model of the class before. A gate that narrows only on a model that knows its scope, such as the version of a site it resolves in, let every row through a new model, so one source per version read the rows of every version. Given such a model, a source reads its own rows alone. The key of a record stays the position of its type and its primary key.
+
 ## [0.32.0] - 2026-12-01
 
 ### ⚠️ Breaking
@@ -1292,7 +1298,8 @@ leak-safe encoded IDs, self-healing canonical redirects, per-locale slugs + href
 - `Polyslug::isValidSlug()` now rejects slugs containing a trailing newline.
 - `RawIdEncoder` rejects non-canonical leading-zero tokens (e.g. `007`), so each record has a single canonical URL — consistent with `SqidsEncoder`.
 
-[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.30.3...v0.31.0
 [0.30.3]: https://github.com/pushery/polyslug-for-laravel/compare/v0.30.2...v0.30.3

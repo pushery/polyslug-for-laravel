@@ -23,6 +23,10 @@ use Throwable;
  * model, which is what Sitemap::rebuild() takes. A string key is read in the order the database
  * sorts the key column, which is its byte order for a ULID or a UUID; a column that sorts otherwise
  * makes every rebuild of the source cut it anew, which stays correct and costs a whole read.
+ *
+ * A type is a class, or a model of it whose resolution gate the source reads through: a gate that narrows on what the
+ * model knows, such as the version or the tenant it resolves in, then keeps the source to those rows, where a new model
+ * of the class would let every row through.
  */
 final class SluggableSource implements SitemapSource
 {
@@ -38,6 +42,13 @@ final class SluggableSource implements SitemapSource
     private readonly array $types;
 
     /**
+     * The model each type was given as, by position, and null for a type given as its class.
+     *
+     * @var list<Model|null>
+     */
+    private readonly array $models;
+
+    /**
      * Records the resolver could not address, by class.
      *
      * @var array<class-string, int>
@@ -45,23 +56,30 @@ final class SluggableSource implements SitemapSource
     private array $unaddressed = [];
 
     /**
-     * @param  string|array<mixed>  $types  the models listed, in their order; an entry that is not
-     *                                      an Eloquent model implementing Sluggable is left out
+     * @param  string|Model|array<mixed>  $types  the models listed, in their order, each as its class or as a
+     *                                            model whose resolution gate its rows are read through; an entry
+     *                                            that is not an Eloquent model implementing Sluggable is left out
      */
     public function __construct(
         private readonly string $name,
-        string|array $types,
+        string|Model|array $types,
         private readonly PolyslugUrlResolver $resolver,
     ) {
         $listed = [];
+        $models = [];
 
         foreach (is_array($types) ? $types : [$types] as $type) {
-            if (is_string($type) && is_a($type, Model::class, true) && is_a($type, Sluggable::class, true)) {
+            if ($type instanceof Model && $type instanceof Sluggable) {
+                $listed[] = $type::class;
+                $models[] = $type;
+            } elseif (is_string($type) && is_a($type, Model::class, true) && is_a($type, Sluggable::class, true)) {
                 $listed[] = $type;
+                $models[] = null;
             }
         }
 
         $this->types = $listed;
+        $this->models = $models;
     }
 
     public function name(): string
@@ -93,7 +111,7 @@ final class SluggableSource implements SitemapSource
             $lower = $from !== '' && $position === $first ? substr($from, 5) : null;
             $upper = $until !== null && $position === $last ? substr($until, 5) : null;
 
-            foreach ($this->rows($class, $lower, $upper) as $model) {
+            foreach ($this->rows($position, $class, $lower, $upper) as $model) {
                 if ($model instanceof Sluggable) {
                     $alternates = $this->alternatesOf($model);
 
@@ -125,6 +143,7 @@ final class SluggableSource implements SitemapSource
      *
      * Route binding and every resolution path go through polyslugResolveQuery(), so a row the gate
      * hides answers 404 at its address, and listing it would submit an address that does not exist.
+     * The gate asked is the one of the model the type was given as, or of a new model of its class.
      * A crawler is an anonymous requester and so is a sitemap: a gate that reads a session or a tenant
      * sees here what a crawler would see. method_exists() rather than a contract method, because the
      * gate lives on HasPolyslug and a model implementing Sluggable by hand keeps its whole table.
@@ -136,9 +155,9 @@ final class SluggableSource implements SitemapSource
      * @param  class-string<Model>  $class
      * @return iterable<int, Model>
      */
-    private function rows(string $class, ?string $from, ?string $until): iterable
+    private function rows(int $position, string $class, ?string $from, ?string $until): iterable
     {
-        $model = new $class;
+        $model = $this->models[$position] ?? new $class;
         $gated = method_exists($model, 'polyslugResolveQuery') ? $model->polyslugResolveQuery($model->newQuery()) : null;
         $query = $gated instanceof Builder ? $gated : $model->newQuery();
         $integer = in_array($model->getKeyType(), ['int', 'integer'], true);
