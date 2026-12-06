@@ -19,6 +19,10 @@ final readonly class SitemapPart
      * @param  int  $urls  the addresses the part names
      * @param  string|null  $lastModified  the latest `<lastmod>` of its records, as the part writes it
      * @param  string|null  $body  the XML, null in a list of parts read without it
+     * @param  array<string, int>  $urlsByLocale  how many of its addresses fall on each locale, keyed as
+     *                                            SitemapRecord::$alternates keys them, without
+     *                                            `x-default`; together they make $urls. Empty where the
+     *                                            storage it was read from keeps no such count.
      */
     public function __construct(
         public string $source,
@@ -27,6 +31,7 @@ final readonly class SitemapPart
         public int $urls,
         public ?string $lastModified = null,
         public ?string $body = null,
+        public array $urlsByLocale = [],
     ) {}
 
     /**
@@ -34,6 +39,6 @@ final readonly class SitemapPart
      */
     public function withoutBody(): self
     {
-        return new self($this->source, $this->number, $this->startsAt, $this->urls, $this->lastModified);
+        return new self($this->source, $this->number, $this->startsAt, $this->urls, $this->lastModified, urlsByLocale: $this->urlsByLocale);
     }
 }

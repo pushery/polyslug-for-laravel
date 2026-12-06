@@ -289,6 +289,45 @@ final readonly class Sitemap
     }
 
     /**
+     * How many of a record's addresses fall on each locale, keyed as its alternates are. An address
+     * served under two codes counts once, under the first, as entries() submits it once, and
+     * `x-default` names no address of its own.
+     *
+     * @return array<string, int>
+     */
+    private function localesOf(SitemapRecord $record): array
+    {
+        $counted = [];
+        $locales = [];
+
+        foreach ($record->alternates as $hreflang => $url) {
+            if ($hreflang === 'x-default' || isset($counted[$url])) {
+                continue;
+            }
+
+            $counted[$url] = true;
+            $locales[$hreflang] = ($locales[$hreflang] ?? 0) + 1;
+        }
+
+        return $locales;
+    }
+
+    /**
+     * The counts by locale of a part with the addresses of one more record added.
+     *
+     * @param  array<string, int>  $counts
+     * @return array<string, int>
+     */
+    private function counting(array $counts, SitemapRecord $record): array
+    {
+        foreach ($this->localesOf($record) as $locale => $urls) {
+            $counts[$locale] = ($counts[$locale] ?? 0) + $urls;
+        }
+
+        return $counts;
+    }
+
+    /**
      * Runs a write: published when the work returns, dropped when it throws.
      *
      * @param  Closure(): list<SitemapPart>  $work
@@ -452,6 +491,7 @@ final readonly class Sitemap
     {
         $parts = [];
         $entries = [];
+        $byLocale = [];
         $bytes = 0;
         $lastModified = null;
         $first = $from instanceof SitemapPart ? $from->number : 1;
@@ -473,14 +513,16 @@ final readonly class Sitemap
             // Checked before the record is added, and only when the part already holds something: a
             // record wider than a whole part is still written, alone in a part of its own.
             if ($entries !== [] && ! $this->fitsACut(count($entries) + count($own), $bytes + $size)) {
-                $parts[] = $this->put($source->name(), $first + count($parts), $startsAt, $entries, $lastModified);
+                $parts[] = $this->put($source->name(), $first + count($parts), $startsAt, $entries, $lastModified, $byLocale);
                 $entries = [];
+                $byLocale = [];
                 $bytes = 0;
                 $lastModified = null;
                 $startsAt = $record->key;
             }
 
             array_push($entries, ...$own);
+            $byLocale = $this->counting($byLocale, $record);
             $bytes += $size;
             $lastModified = $this->later($lastModified, $record->lastModified);
         }
@@ -488,7 +530,7 @@ final readonly class Sitemap
         if ($entries !== []) {
             // Keys out of byte order leave the ranges unknown, and the last part says so: the next
             // rebuild of the source cuts it anew instead of trusting where each part starts.
-            $parts[] = $this->put($source->name(), $first + count($parts), $ordered ? $startsAt : null, $entries, $lastModified);
+            $parts[] = $this->put($source->name(), $first + count($parts), $ordered ? $startsAt : null, $entries, $lastModified, $byLocale);
         }
 
         $this->storage->trim($source->name(), $first - 1 + count($parts));
@@ -515,11 +557,11 @@ final readonly class Sitemap
             return $read;
         }
 
-        [$entries, $lastModified] = $read;
+        [$entries, $lastModified, $byLocale] = $read;
         $part = $parts[$position];
 
         if ($stage instanceof StagesSitemapParts) {
-            return $entries === [] ? false : [$this->staging($stage, $source->name(), $part->number, $part->startsAt ?? '', $entries, $lastModified)];
+            return $entries === [] ? false : [$this->staging($stage, $source->name(), $part->number, $part->startsAt ?? '', $entries, $lastModified, $byLocale)];
         }
 
         if ($entries === []) {
@@ -528,26 +570,24 @@ final readonly class Sitemap
             return [];
         }
 
-        return [$this->put($source->name(), $part->number, $part->startsAt, $entries, $lastModified)];
+        return [$this->put($source->name(), $part->number, $part->startsAt, $entries, $lastModified, $byLocale)];
     }
 
     /**
-     * Reads the records the range of one part holds now, and whether the part can still hold them.
+     * Reads the records the range of one part holds now, and whether the part can still hold them:
+     * the entries of its records, when the last of them changed and how many of the entries fall on
+     * each locale; false where the part outgrew its ceilings or emptied while others of its source
+     * remain, and null where its keys came out of byte order.
      *
      * @param  list<SitemapPart>  $parts  of the source, in the order of their numbers
-     * @return array{list<string>, DateTimeInterface|null}|false|null the entries of its records and
-     *                                                                when the last of them changed;
-     *                                                                false where the part outgrew
-     *                                                                its ceilings or emptied while
-     *                                                                others of its source remain,
-     *                                                                and null where its keys came
-     *                                                                out of byte order
+     * @return array{list<string>, DateTimeInterface|null, array<string, int>}|false|null
      */
     private function reread(SitemapSource $source, array $parts, int $position): array|false|null
     {
         $part = $parts[$position];
         $next = $parts[$position + 1] ?? null;
         $entries = [];
+        $byLocale = [];
         $bytes = 0;
         $records = 0;
         $lastModified = null;
@@ -564,6 +604,7 @@ final readonly class Sitemap
             }
 
             array_push($entries, ...$own);
+            $byLocale = $this->counting($byLocale, $record);
             $bytes += $this->bytes($own);
             $records++;
             $lastModified = $this->later($lastModified, $record->lastModified);
@@ -581,7 +622,7 @@ final readonly class Sitemap
             return false;
         }
 
-        return [$entries, $lastModified];
+        return [$entries, $lastModified, $byLocale];
     }
 
     /**
@@ -669,6 +710,7 @@ final readonly class Sitemap
     {
         $written = [];
         $entries = [];
+        $byLocale = [];
         $bytes = 0;
         $lastModified = null;
         $previous = null;
@@ -688,7 +730,7 @@ final readonly class Sitemap
             $size = $this->bytes($own);
 
             if ($entries !== [] && ! $this->fitsACut(count($entries) + count($own), $bytes + $size)) {
-                $written[] = $this->staging($storage, $source->name(), $number + count($written), $startsAt, $entries, $lastModified);
+                $written[] = $this->staging($storage, $source->name(), $number + count($written), $startsAt, $entries, $lastModified, $byLocale);
 
                 // The record that does not fit starts the next part, so the next call reads from it.
                 if (count($written) === $limit) {
@@ -696,18 +738,20 @@ final readonly class Sitemap
                 }
 
                 $entries = [];
+                $byLocale = [];
                 $bytes = 0;
                 $lastModified = null;
                 $startsAt = $record->key;
             }
 
             array_push($entries, ...$own);
+            $byLocale = $this->counting($byLocale, $record);
             $bytes += $size;
             $lastModified = $this->later($lastModified, $record->lastModified);
         }
 
         if ($entries !== []) {
-            $written[] = $this->staging($storage, $source->name(), $number + count($written), $startsAt, $entries, $lastModified);
+            $written[] = $this->staging($storage, $source->name(), $number + count($written), $startsAt, $entries, $lastModified, $byLocale);
         }
 
         return [$written, null];
@@ -888,10 +932,12 @@ final readonly class Sitemap
 
     /**
      * @param  list<string>  $entries
+     * @param  array<string, int>  $byLocale  how many of the entries fall on each locale
      */
-    private function put(string $source, int $number, ?string $startsAt, array $entries, ?DateTimeInterface $lastModified): SitemapPart
+    private function put(string $source, int $number, ?string $startsAt, array $entries, ?DateTimeInterface $lastModified, array $byLocale): SitemapPart
     {
-        $part = new SitemapPart($source, $number, $startsAt, count($entries), $lastModified?->format(DATE_ATOM), self::urlset($entries));
+        ksort($byLocale);
+        $part = new SitemapPart($source, $number, $startsAt, count($entries), $lastModified?->format(DATE_ATOM), self::urlset($entries), $byLocale);
 
         $this->storage->put($part);
 
@@ -900,10 +946,12 @@ final readonly class Sitemap
 
     /**
      * @param  list<string>  $entries
+     * @param  array<string, int>  $byLocale  how many of the entries fall on each locale
      */
-    private function staging(StagesSitemapParts $storage, string $source, int $number, string $startsAt, array $entries, ?DateTimeInterface $lastModified): SitemapPart
+    private function staging(StagesSitemapParts $storage, string $source, int $number, string $startsAt, array $entries, ?DateTimeInterface $lastModified, array $byLocale): SitemapPart
     {
-        $part = new SitemapPart($source, $number, $startsAt, count($entries), $lastModified?->format(DATE_ATOM), self::urlset($entries));
+        ksort($byLocale);
+        $part = new SitemapPart($source, $number, $startsAt, count($entries), $lastModified?->format(DATE_ATOM), self::urlset($entries), $byLocale);
 
         $storage->stage($part);
 
