@@ -4,6 +4,12 @@ All notable changes to `pushery/polyslug-for-laravel` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-12-06
+
+### ✨ Added
+
+- **Each part of a sitemap says how many of its addresses fall on each locale.** `SitemapPart::$urlsByLocale` holds a count per locale, keyed the way the records key their alternates, and the counts of a part add up to its `urls`: `x-default` gets no count, and an address a record serves under two locales counts once, under the first. Every part `build()`, `rebuild()` and `recut()` write carries them. `DatabaseSitemapStorage` keeps them in a JSON column `urls_by_locale` when it is built with `countsByLocale: true`, so the number of addresses in one locale is a sum over one row per part instead of a read of every record. A table without the column works as before, and a row written before the column was added names no counts until the next build writes them.
+
 ## [0.33.0] - 2026-12-05
 
 ### ✨ Added
@@ -1298,7 +1304,8 @@ leak-safe encoded IDs, self-healing canonical redirects, per-locale slugs + href
 - `Polyslug::isValidSlug()` now rejects slugs containing a trailing newline.
 - `RawIdEncoder` rejects non-canonical leading-zero tokens (e.g. `007`), so each record has a single canonical URL — consistent with `SqidsEncoder`.
 
-[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.30.3...v0.31.0
