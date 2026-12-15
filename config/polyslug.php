@@ -183,7 +183,7 @@ return [
     | Tested, not cast: `(int) env(...)` reads an unset variable and a typo as 0, and zero
     | attempts here means the first concurrent writer throws (the word `true` reads as 1, because
     | env() turns it into a boolean first). `0`, `0.5` and `-3` pass a test for a number as well,
-    | so a value below 1 keeps the documented default rather than quietly remove the retry.
+    | so a value below 1 keeps the documented default rather than switch the retry off.
     |
     */
 
@@ -428,13 +428,13 @@ return [
     | stricter, and needing to publish the config to reach it would freeze every other default in
     | here at the same time -- including a security default a later release corrects.
     |
-    | Read with EnvSwitch::read(), never cast. Laravel's env() converts only a few spellings, so a
-    | cast would read `POLYSLUG_REQUIRE_SCOPE=off` as on. `true`, `1`, `yes` and `on` turn the
-    | switch on, whatever their case, and `false`, `0`, `no` and `off` leave it off. A missing or
-    | empty line, `empty`, `(empty)`, `null` and `(null)` leave it off as well. Any other spelling
-    | stops the boot with an error that names the variable. The rule is a method of the package
-    | rather than an expression in this file, so a published copy of the file takes a fix to the
-    | rule with the next update of the package.
+    | Read with EnvSwitch::read(), never cast. Laravel's env() hands `off` and `no` over as
+    | strings, so a cast would read `POLYSLUG_REQUIRE_SCOPE=off` as on. `true`, `(true)`, `1`,
+    | `yes` and `on` turn the switch on, whatever their case, and `false`, `(false)`, `0`, `no`
+    | and `off` leave it off. A missing or empty line, `empty`, `(empty)`, `null` and `(null)`
+    | leave it off as well. Any other spelling stops the boot with an error that names the
+    | variable. The rule is a method of the package rather than an expression in this file, so a
+    | published copy of the file takes a fix to the rule with the next update of the package.
     |
     */
 

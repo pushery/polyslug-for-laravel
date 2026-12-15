@@ -346,7 +346,8 @@ final class PolyslugServiceProvider extends ServiceProvider
      * to `['admin']` gets back `['web', 'api', 'admin']` from the first and
      * `['admin', 'api']` from the second. Both hand back an entry the host deliberately
      * removed, and on an allowlist that is a security regression rather than a merge. So
-     * recursion stops at any list on either side and the published value stands as written.
+     * recursion stops at any list on either side and the published value replaces the shipped one
+     * whole.
      *
      * `array_is_list([])` is true, which is the behavior you want here: an empty array is a
      * host saying "none", and descending into it could only re-introduce what it emptied.

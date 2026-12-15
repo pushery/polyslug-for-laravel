@@ -14,7 +14,7 @@ use RuntimeException;
  * Two shapes of mistake end up here. One is a pair that contradicts itself — `idLess: true`
  * with `unique: false`, where the URL is the slug alone and so the slug must stay unique to
  * resolve; or `slugless: true` with `idLess: true`, which drops both halves of the URL. The
- * other is an option that would quietly do nothing, which is refused for the reason the
+ * other is an option that would do nothing without saying so, which is refused for the reason the
  * reclaim messages give: whoever set it believes a behavior changed, and the only way they
  * would find out otherwise is from the behavior they were trying to change.
  */

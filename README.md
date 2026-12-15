@@ -50,6 +50,13 @@ Mark a model as sluggable, point a route at it, and you are done:
 ```php
 namespace App\Models;
 
+use App\Http\Controllers\PageController;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Route;
+use Polyslug\Attributes\Polyslug;
+use Polyslug\Concerns\HasPolyslug;
+use Polyslug\Contracts\Sluggable;
+
 #[Polyslug(source: 'title')]
 class Page extends Model implements Sluggable
 {

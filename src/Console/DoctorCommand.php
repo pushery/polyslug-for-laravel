@@ -190,7 +190,7 @@ final class DoctorCommand extends Command
 
         $this->line('    Any slug of those types resolves to any row.');
         $this->line('    Intended (public content)? Override it with `return $query;`.');
-        $this->line('    Not intended? A stale slug for a foreign row 301s to that row.');
+        $this->line('    Not intended? Only the route\'s own authorization keeps a foreign row out.');
 
         return true;
     }
@@ -406,7 +406,7 @@ final class DoctorCommand extends Command
      * This is the one check that warns about something nothing else can see. A short token
      * length is a supported choice, and it stays a good one right up until the space behind
      * it is used up. Nothing goes wrong at that point either — a scheme whose length keeps
-     * colliding yields to one character more — but the URLs quietly get longer, and an
+     * colliding yields to one character more — but the URLs get longer without a warning, and an
      * operator who picked four characters for a printed code deserves to hear about it
      * before the printed codes stop matching the new ones.
      *

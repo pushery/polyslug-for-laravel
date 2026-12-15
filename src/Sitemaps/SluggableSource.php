@@ -128,7 +128,7 @@ final class SluggableSource implements SitemapSource
      * source was made.
      *
      * A sitemap missing one type is worth more than no sitemap, so a throw costs its record and not
-     * the run. But a skip nobody is told about is how a type quietly stops being announced, so the
+     * the run. But a skip nobody is told about is how a type stops being announced unnoticed, so the
      * count is there to be reported.
      *
      * @return array<class-string, int>

@@ -59,7 +59,7 @@ final readonly class RandomTokenScheme implements TokenScheme
     ) {
         // Refused rather than clamped. A clamp turns a typo into a silently different token
         // space — and for a value whose whole purpose is to say how hard a token is to guess,
-        // quietly substituting another number is the one failure mode that must not survive.
+        // substituting another number without a word is the one failure mode that must not survive.
         if ($this->length < 1 || $this->length > self::MAX_LENGTH) {
             throw new InvalidArgumentException(sprintf(
                 'A random token length must be between 1 and %d; got [%d].',

@@ -4,6 +4,26 @@ All notable changes to `pushery/polyslug-for-laravel` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.1] - 2026-12-15
+
+### 🐛 Fixed
+
+- **After a migration of the package fails on MySQL or MariaDB, the session gets its own lock wait back.** The three seconds a migration bounds it to went back only when a migration ended, and now they go back as well when the next migration starts or the command ends.
+- **`TableLookup::qualified()` counts a table as `exists()` does.** A view, a sequence or an index under the name of a table no longer gets that table's schema in front: its name comes back unchanged, as for a table no query finds, so a schema lookup or an `ALTER` meant for the table never reaches another relation.
+- **`polyslug:doctor` no longer says that a stale slug of a foreign row redirects to that row.** The canonical middleware answers after the route action and replaces only a successful answer, so a refusal of the application stays a refusal; the line now says that the route's own authorization is what keeps such a row out.
+
+### 📚 Documentation
+
+- **The comment, the configuration reference and the Boost skill of `require_scope` name every spelling the switch takes.** `(true)` and `(false)` count as `true` and `false`, because Laravel's `env()` reads them first, and a spelling that names neither on nor off stops the boot with an error, where the reference and the skill said it leaves the switch off.
+- **The Boost skill says to publish the migrations before the first `php artisan migrate`.** Published after the package's migrations have run, each copy carries a new date and creates its table a second time, so the next `migrate` stops at the first table that exists. The installation page says the same.
+- **The start page lists every requirement**: the sentence on `laravel/head` ended mid-way, and the databases and the `bcmath` or `gmp` extension for `SqidsEncoder` were missing.
+- **The exceptions page names all six exceptions**, `CouldNotBuildSitemap` among them, the message and the eight attempts of `CouldNotIssueToken` with every class that throws it, and every refusal of `MisconfiguredPolyslug`.
+- **The troubleshooting, diagnostics and marketplace pages describe the package as it is since 0.7.0 and 0.18.7**: `polyslug:sitemap` leaves out a row the resolution gate hides, and the canonical middleware never redirects ahead of the application's own authorization.
+- **The reference names `StagesSitemapParts`, `Polyslug::hreflangCode()`, `retireSlug()`, `seedSlug()`, `polyslugSeed()`, `polyslugResolveMany()` and `polyslugIsRetiredAddress()`**, `preserveCase` in the overview of the attribute, the two newest migrations under rolling back, and that `polyslug:forget-orphans` runs isolated by default.
+- **The quick start routes through `Route::polyslug()` and shows the 16 characters of the default token**, and two recipes no longer call Sqids the default or a `410` a faster removal from the index.
+- **The Boost skill names the options `stored`, `identity`, `identityOf` and `identitySecond`**, the settings `sitemap.fill`, `resolution.require_scope` and `models`, the sitemap service, and the locale `polyslugRobotsDirective()` is asked for.
+- **In the portal's sidebar the configuration examples and the Features section no longer share a place.** Both stood at position 5. Features, Recipes, Reference and Guides now take positions 6 to 9, the order the pages under `docs/` already give them.
+
 ## [0.34.0] - 2026-12-06
 
 ### ✨ Added
@@ -1304,7 +1324,8 @@ leak-safe encoded IDs, self-healing canonical redirects, per-locale slugs + href
 - `Polyslug::isValidSlug()` now rejects slugs containing a trailing newline.
 - `RawIdEncoder` rejects non-canonical leading-zero tokens (e.g. `007`), so each record has a single canonical URL — consistent with `SqidsEncoder`.
 
-[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.1...HEAD
+[0.34.1]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.31.0...v0.32.0
