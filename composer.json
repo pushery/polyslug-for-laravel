@@ -22,7 +22,7 @@
     "homepage": "https://github.com/pushery/polyslug-for-laravel",
     "authors": [
         {
-            "name": "Pushery",
+            "name": "PUSHERY",
             "homepage": "https://www.pushery.com"
         }
     ],
@@ -67,7 +67,19 @@
     "config": {
         "sort-packages": true,
         "process-timeout": 0,
-        "allow-plugins": {}
+        "allow-plugins": {},
+        "policy": {
+            "cooldown": {
+                "period": "7 days",
+                "ignore": {
+                    "pushery/*": "Packages of this vendor are taken on the day they are released.",
+                    "laravel/mcp": "The Laravel AI stack is followed release by release.",
+                    "laravel/ai": "The Laravel AI stack is followed release by release.",
+                    "laravel/boost": "The Laravel AI stack is followed release by release.",
+                    "laravel/roster": "laravel/boost requires releases of it that are younger than the cooldown."
+                }
+            }
+        }
     },
     "extra": {
         "laravel": {

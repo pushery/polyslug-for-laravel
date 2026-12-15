@@ -65,6 +65,11 @@ class Page extends Model implements Sluggable
 | `slugless` | `false` | Drop the slug — the URL is the encoder token alone (`/lists/k3f9dlq7`). The mirror image of `idLess`; setting both is refused, as are `source`, `maxLength` and `reserved`, none of which do anything without a slug. Renaming the record cannot change its URL, and URLs published before the switch keep resolving and 301 to the short form. |
 | `reclaimActive` | `false` | Only with `reclaim`. Also takes a name another record still holds actively: the holder's row is retired and the newcomer gets the name. The displaced record is then left with NO current slug until its own source is synced — listen for `SlugReclaimed`. Refused without `reclaim`. |
 
+| `stored` | `true` | `false` computes the slug from the source on every call and writes no slug row, so there is no history: an old URL resolves by its token and the canonical middleware moves it to the current slug. Requires `unique: false`, except on a `slugless` model. |
+| `identity` | `null` | A column whose value is the URL's token, in place of the encoded key; the URL resolves by that column. Letters, digits and hyphens. Refused with `encoder`, `encoderOptions` and `idLess`. |
+| `identityOf` | `null` | The column the `identity` token was taken from. A URL whose token the identity column no longer holds resolves by that id as well and is moved to today's token. Requires `identity`. |
+| `identitySecond` | `null` | The column of a second id that tells apart two records with the same id in `identityOf`. Requires `identityOf`. |
+
 For dynamic (per-tenant/runtime) config, implement `Polyslug\Contracts\ConfiguresPolyslug` and
 return a `PolyslugConfig` from `polyslug()` — it overrides the attribute.
 
@@ -83,15 +88,23 @@ all null by default, `--on-queue=`/`--on-connection=` override per run — a bac
 default queue blocks every password reset behind it),
 `open_graph.locale_map` (bare locales get NO og:locale — the format is language_TERRITORY,
 and the territory is not the package's to invent; map `en => en_US` to get one),
-`sitemap.{types,max_urls,max_bytes}` (the last two are the protocol's per-file ceilings,
-50,000 URLs and 50 MB — past either, the command splits and writes an index), `types`
-(polymorphic registry).
+`sitemap.{types,max_urls,max_bytes,fill}` (`max_urls` and `max_bytes` are the protocol's
+per-file ceilings, 50,000 URLs and 50 MB — past either, the command splits and writes an index;
+`fill` is the share of them a cut fills a part to, 1.0 by default, and 0.9 leaves room for
+records that grow), `resolution.require_scope` (refuse a scoped lookup that names no scope),
+`models` (a subclass of `PolyslugSlug` or `PolyslugShortLink` the package uses on every path),
+`types` (polymorphic registry). Beyond the one file `polyslug:sitemap` writes, the service
+behind it, `Polyslug\Sitemaps\Sitemap`, takes sources, a storage and a root: one sitemap per
+tenant, parts in a table with `DatabaseSitemapStorage`, `build()`, `rebuild()` of the part that
+holds a changed record, and `recut()` in steps.
 
 Five keys also read the environment, so a host can tighten them without publishing the file:
 `POLYSLUG_SQIDS_MIN_LENGTH`, `POLYSLUG_WRITE_MAX_ATTEMPTS`, `POLYSLUG_BACKFILL_TIMEOUT` and
 `POLYSLUG_BACKFILL_TRIES` (a value that is not a number, or one below the key's floor of 0, 1, 1
-and 1, keeps the default) and `POLYSLUG_REQUIRE_SCOPE` (`true`, `1`, `yes` or `on` turns it on, and
-any other value leaves it off).
+and 1, keeps the default) and `POLYSLUG_REQUIRE_SCOPE`. That switch is on for `true`, `(true)`, `1`,
+`yes` and `on` and off for `false`, `(false)`, `0`, `no` and `off`, in any case, and a missing or
+empty line, `empty`, `(empty)`, `null` and `(null)` leave it off. Any other spelling stops the boot
+with an error that names the variable.
 
 ## Publishing
 
@@ -105,7 +118,8 @@ php artisan vendor:publish --tag=polyslug-config
 The package goes on loading its migrations after they are published, and with Laravel's default
 configuration the published copies run under a new date, so the next `migrate` would create
 `polyslug_slugs`, `polyslug_tokens` and `polyslug_short_links` a second time and fail. Call
-`ignoreMigrations()` in a service provider's `register()` first, then publish them once:
+`ignoreMigrations()` in a service provider's `register()` first, then publish them once, before
+the first `php artisan migrate`:
 
 ```php
 use Polyslug\PolyslugServiceProvider;
@@ -239,6 +253,11 @@ hreflang cannot rescue it because a crawler reads that only after fetching the p
 ```php
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Model;
+use Polyslug\Concerns\HasPolyslug;
+use Polyslug\Contracts\ProvidesAddressLocales;
+use Polyslug\Contracts\Sluggable;
+
 final class Account extends Model implements ProvidesAddressLocales, Sluggable
 {
     use HasPolyslug;
@@ -269,11 +288,11 @@ A default applies as the base and loses to Polyslug, which is the outcome you wa
 
 That directive defaults to `none`, which per spec means `noindex, nofollow` — a stronger claim
 than the gate makes, since the gate is about indexability and says nothing about the links on
-the page. Override `polyslugRobotsDirective(): string|array` on the model to answer
+the page. Override `polyslugRobotsDirective(?string $locale = null): string|array` on the model to answer
 `['noindex', 'follow']` instead, which is usually what a draft or a gated preview wants
 (`[RobotsRule::NoIndex, RobotsRule::Follow]` from `laravel/head` works the same). The
 answer must still contain `noindex` or `none`; anything permissive, and anything empty, throws
-`MisconfiguredPolyslug` rather than quietly un-gating the page. Say nothing and nothing
+`MisconfiguredPolyslug` rather than un-gating the page without an error. Say nothing and nothing
 changes.
 
 `laravel/head` needs **Laravel 13.17+** — its own floor, not Polyslug's, which is 13.0. On an

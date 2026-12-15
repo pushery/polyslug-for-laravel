@@ -68,7 +68,7 @@ final class PolyslugHead
         // and it still could not reach the sitemap command. A resolver built on route()
         // or url() over https — which is what an application in production has — produces
         // no divergence at all. The honest move is to say so, and to pin it in a test so
-        // the claim cannot quietly widen again.
+        // the claim cannot widen again unnoticed.
         $urlUsing = static fn (string $each, string $routeKey): string => $resolver->url($model, $each);
 
         $urls = $model->polyslugUrls($urlUsing);

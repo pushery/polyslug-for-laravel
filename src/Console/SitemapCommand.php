@@ -114,7 +114,7 @@ final class SitemapCommand extends Command
      * Name every type whose records the resolver threw on, and how many that was.
      *
      * The run succeeds either way, since a sitemap missing one type is worth more than no sitemap.
-     * But a skip nobody is told about is how a configured type quietly stops being announced, so the
+     * But a skip nobody is told about is how a configured type stops being announced unnoticed, so the
      * count goes out on every path that writes a document.
      */
     private function reportUnaddressed(SluggableSource $source): void
