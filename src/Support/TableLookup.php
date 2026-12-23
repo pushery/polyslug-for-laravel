@@ -16,8 +16,8 @@ use Illuminate\Support\Facades\DB;
  * query reads, and no columns or indexes for it either. Every other driver already answers the
  * way its queries do.
  *
- * Public, because the package's migrations ask it, and a published migration runs in the host's
- * own namespace.
+ * Public, because the package's migrations ask it. A host that keeps the tables in migrations of
+ * its own copies the files, and the copies run in the host's own namespace.
  */
 final class TableLookup
 {

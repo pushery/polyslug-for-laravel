@@ -4,6 +4,14 @@ All notable changes to `pushery/polyslug-for-laravel` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2026-12-23
+
+### ⚠️ Breaking
+
+- **The migrations run from the package, and no tag publishes them.** The tag `polyslug-migrations` is gone, and the umbrella tag `polyslug` publishes the configuration file alone. `php artisan vendor:publish --tag=polyslug-migrations` reports that there is nothing to publish and writes no file. An application that runs the migrations from the package notices nothing. One that keeps the tables in migrations of its own calls `PolyslugServiceProvider::ignoreMigrations()` as before and copies the files from `vendor/pushery/polyslug-for-laravel/database/migrations` under their own names, as the installation page describes.
+
+  **Upgrade:** an application that published the migrations with the tag keeps its copies. It copies each migration a later release adds from `vendor/pushery/polyslug-for-laravel/database/migrations` into `database/migrations`, renamed to start with the current date so that it runs after the copies it has, and runs `php artisan migrate`. A deploy script that publishes the tag can drop the call.
+
 ## [0.34.1] - 2026-12-15
 
 ### 🐛 Fixed
@@ -1324,7 +1332,8 @@ leak-safe encoded IDs, self-healing canonical redirects, per-locale slugs + href
 - `Polyslug::isValidSlug()` now rejects slugs containing a trailing newline.
 - `RawIdEncoder` rejects non-canonical leading-zero tokens (e.g. `007`), so each record has a single canonical URL — consistent with `SqidsEncoder`.
 
-[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.1...HEAD
+[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.32.0...v0.33.0

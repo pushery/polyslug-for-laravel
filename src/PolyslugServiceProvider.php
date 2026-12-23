@@ -57,7 +57,7 @@ final class PolyslugServiceProvider extends ServiceProvider
 
     /**
      * Whether the bundled migrations are registered automatically. Disable with
-     * self::ignoreMigrations() to publish and manage them in the host app instead.
+     * self::ignoreMigrations() to keep the tables in migrations of the host app instead.
      */
     public static bool $runsMigrations = true;
 
@@ -304,20 +304,14 @@ final class PolyslugServiceProvider extends ServiceProvider
         // Each group carries the bare 'polyslug' umbrella tag on top of its specific
         // one, so `vendor:publish --tag="polyslug"` publishes every resource at once —
         // the tag convention Laravel's official package skeleton establishes.
+        //
+        // The migrations have no group: they run from the package, and a published copy
+        // would run beside the file the package registers. A host that keeps the tables in
+        // migrations of its own calls ignoreMigrations() and copies the files from the
+        // package.
         $this->publishes([
             __DIR__.'/../config/polyslug.php' => $this->app->configPath('polyslug.php'),
         ], ['polyslug', 'polyslug-config']);
-
-        // publishesMigrations(), not publishes(): when the application has
-        // `database.migrations.update_date_on_publish` on, as Laravel's default
-        // configuration ships it, the bundled 0001_01_01_000000 ordering prefix is
-        // rewritten to the publish date, so a published migration sorts after the
-        // application's existing migrations. With the option off the files keep their
-        // prefix. Either order is safe: the migrations create and change only the
-        // package's own polyslug_* tables.
-        $this->publishesMigrations([
-            __DIR__.'/../database/migrations' => $this->app->databasePath('migrations'),
-        ], ['polyslug', 'polyslug-migrations']);
 
         // There is deliberately no views or lang group: the package ships neither.
         // Both existed until 0.4.0 and contained only the generator's placeholders
