@@ -108,18 +108,16 @@ with an error that names the variable.
 
 ## Publishing
 
-Nothing has to be published. `polyslug-config` publishes the configuration, `polyslug-migrations`
-the migrations, and the `polyslug` tag both at once:
+Nothing has to be published. `polyslug-config` publishes the configuration, and the `polyslug`
+tag the same:
 
 ```bash
 php artisan vendor:publish --tag=polyslug-config
 ```
 
-The package goes on loading its migrations after they are published, and with Laravel's default
-configuration the published copies run under a new date, so the next `migrate` would create
-`polyslug_slugs`, `polyslug_tokens` and `polyslug_short_links` a second time and fail. Call
-`ignoreMigrations()` in a service provider's `register()` first, then publish them once, before
-the first `php artisan migrate`:
+No tag publishes the migrations. To keep `polyslug_slugs`, `polyslug_tokens` and
+`polyslug_short_links` in the application's own migrations, call `ignoreMigrations()` in a
+service provider's `register()`:
 
 ```php
 use Polyslug\PolyslugServiceProvider;
@@ -127,9 +125,12 @@ use Polyslug\PolyslugServiceProvider;
 PolyslugServiceProvider::ignoreMigrations();
 ```
 
-```bash
-php artisan vendor:publish --tag=polyslug-migrations
-```
+Then copy the files from `vendor/pushery/polyslug-for-laravel/database/migrations` into
+`database/migrations` under their own names. Where the migrations have already run from the
+package, the `migrations` table recognizes the copies as run. For a migration a later release
+adds, which its release notes name, copy that one file the same way. An application whose copies
+carry the date of an earlier publish copies it renamed to start with today's date, so that it
+runs after them.
 
 ## Leak-safe identity encoders
 
