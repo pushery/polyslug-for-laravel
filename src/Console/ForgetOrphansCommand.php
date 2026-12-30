@@ -15,6 +15,7 @@ use Polyslug\Concerns\HasPolyslug;
 use Polyslug\Models\PolyslugShortLink;
 use Polyslug\Models\PolyslugSlug;
 use Polyslug\Support\ForgottenRecords;
+use Polyslug\Support\ReadsSwitches;
 use Polyslug\Support\TokenStore;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Formatter\OutputFormatter;
@@ -36,6 +37,8 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 #[AsCommand(name: 'polyslug:forget-orphans')]
 final class ForgetOrphansCommand extends Command implements Isolatable
 {
+    use ReadsSwitches;
+
     /** @var string */
     protected $signature = 'polyslug:forget-orphans
         {--type=* : A model type to look at, as stored or as its class. Every type the stores hold rows for by default.}

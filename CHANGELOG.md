@@ -4,6 +4,12 @@ All notable changes to `pushery/polyslug-for-laravel` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.1] - 2026-12-30
+
+### 🐛 Fixed
+
+- **`polyslug:forget-orphans` with `--dry-run` changes nothing when code calls it.** A switch handed over from code can arrive as the text `1`, as in `Artisan::call('polyslug:forget-orphans', ['--dry-run' => '1'])` or through `tenants:run` of `stancl/tenancy`. The command took the text for no switch and forgot the orphans for real, and `polyslug:backfill` with `--queue` ran inline. Both now read `1`, `true`, `yes` and `on` as on, `0`, `false`, `no` and `off` as off, and refuse any other value before they change anything. Nothing changes on the command line.
+
 ## [0.35.0] - 2026-12-23
 
 ### ⚠️ Breaking
@@ -1332,7 +1338,8 @@ leak-safe encoded IDs, self-healing canonical redirects, per-locale slugs + href
 - `Polyslug::isValidSlug()` now rejects slugs containing a trailing newline.
 - `RawIdEncoder` rejects non-canonical leading-zero tokens (e.g. `007`), so each record has a single canonical URL — consistent with `SqidsEncoder`.
 
-[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/pushery/polyslug-for-laravel/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.33.0...v0.34.0

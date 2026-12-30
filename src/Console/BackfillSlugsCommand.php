@@ -12,12 +12,15 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Polyslug\Contracts\Sluggable;
 use Polyslug\Jobs\BackfillSlugsJob;
+use Polyslug\Support\ReadsSwitches;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
 #[AsCommand(name: 'polyslug:backfill')]
 final class BackfillSlugsCommand extends Command
 {
+    use ReadsSwitches;
+
     /** @var string */
     protected $signature = 'polyslug:backfill {model : The fully-qualified sluggable model class} {--locale= : Locale to backfill (defaults to the app locale)} {--queue : Dispatch chunked queued jobs instead of running inline} {--chunk=1000 : Rows per queued job} {--on-queue= : Queue name for the dispatched jobs (default: polyslug.backfill.queue)} {--on-connection= : Queue connection for the dispatched jobs (default: polyslug.backfill.connection)}';
 
