@@ -28,6 +28,10 @@ final readonly class SlugRequest
      *                                              URL is the slug alone: where the source yields
      *                                              no slug, the identity takes its place. Called only
      *                                              then, because encoding may issue a token.
+     * @param  bool  $retry  The attempt follows a lost one: a generator that looks candidates up in
+     *                       the store reads them from the primary (useWritePdo()), and inside an open
+     *                       transaction with lockForUpdate(), because a plain read there on MySQL
+     *                       shows what the transaction's first read saw.
      */
     public function __construct(
         public string $source,
@@ -38,6 +42,7 @@ final readonly class SlugRequest
         public ?array $reserved = null,
         public ?string $connection = null,
         public ?Closure $identity = null,
+        public bool $retry = false,
     ) {}
 
     /**
@@ -55,6 +60,7 @@ final readonly class SlugRequest
             reserved: $this->reserved,
             connection: $this->connection,
             identity: $this->identity,
+            retry: $this->retry,
         );
     }
 }

@@ -51,6 +51,7 @@ use Polyslug\Support\DeletionState;
 use Polyslug\Support\ForgottenRecords;
 use Polyslug\Support\LocaleColumn;
 use Polyslug\Support\ReservedWords;
+use Polyslug\Support\RetryRead;
 use Polyslug\Support\SlugRequest;
 use Polyslug\Support\StatusSetting;
 use Polyslug\Support\TailTokens;
@@ -730,9 +731,14 @@ trait HasPolyslug
             // Only the first pass may take the caller's answer, and only because that read
             // happened microseconds ago with no write between. Every later pass exists
             // because the world moved, so reusing $known there would defeat the retry.
+            //
+            // Every later pass also reads through RetryRead: from the primary, and inside a
+            // transaction with a row lock, so that it sees what the winner wrote.
+            $retry = $attempt > 1;
+
             $current = $attempt === 1 && $known !== false
                 ? $known
-                : $this->currentSlugRow($locale, fresh: true);
+                : $this->currentSlugRow($locale, fresh: true, retry: $retry);
 
             $desired = Container::getInstance()->make(SlugGenerator::class)->generate(
                 new SlugRequest(
@@ -747,6 +753,7 @@ trait HasPolyslug
                     reserved: $this->polyslugReservedWords(ReservedWords::inherited($config)),
                     connection: $slugModel->getConnectionName(),
                     identity: $config->idLess ? fn (): string => $this->polyslugEncodedKey() : null,
+                    retry: $retry,
                 ),
                 $config,
             );
@@ -759,23 +766,37 @@ trait HasPolyslug
 
             // Demote-old + insert-new in one transaction that always commits. insertOrIgnore
             // skips (returns 0), without throwing, a slug a concurrent writer claimed between
-            // our generate and insert; on that miss we restore the demoted row inside the same
-            // transaction, so the model always keeps exactly one current slug. Because the write
-            // never rolls back a nested savepoint, it stays correct inside an outer transaction
-            // on every engine — MySQL's savepoint rollback is unreliable once DDL has implicitly
-            // committed the outer transaction. Exhausting the attempts throws outside any
-            // transaction, leaving the original current slug untouched.
+            // our generate and insert; on that miss the row this attempt demoted is restored
+            // inside the same transaction, so a lost attempt leaves the current slug where it
+            // was. Because the write never rolls back a nested savepoint, it stays correct inside
+            // an outer transaction on every engine — MySQL's savepoint rollback is unreliable
+            // once DDL has implicitly committed the outer transaction. Exhausting the attempts
+            // throws outside any transaction, leaving the current slug as it is.
             $displaced = [];
 
-            $inserted = $this->polyslugWriteTransaction($slugModel->getConnection(), function () use ($slugModel, $current, $locale, $scope, $desired, $config, &$displaced): int {
+            $inserted = $this->polyslugWriteTransaction($slugModel->getConnection(), function () use ($slugModel, $current, $locale, $scope, $desired, $config, $retry, &$displaced): int {
+                // The own row is demoted before any name is taken, and only while it is still
+                // current. A writer renaming the same record may have superseded it since it was
+                // read: then this attempt has lost and takes nothing from anyone. MySQL counts the
+                // rows it changed, the other engines those they matched, so only the condition
+                // makes the count say whether this attempt demoted the row.
+                if ($current !== null) {
+                    $demoted = $slugModel->newQuery()
+                        ->whereKey($current->getKey())
+                        ->where('is_current', true)
+                        ->update(['is_current' => false]);
+
+                    if ($demoted === 0) {
+                        return 0;
+                    }
+                }
+
                 // The takeover belongs inside this transaction, next to the insert it makes room
                 // for. Retiring the holder first and inserting afterwards would leave the name
                 // owned by nobody if the insert then lost a race.
                 if ($config->reclaimActive) {
-                    $displaced = $this->polyslugRetireCurrentHolders($desired, $locale, $scope);
+                    $displaced = $this->polyslugRetireCurrentHolders($desired, $locale, $scope, $retry);
                 }
-
-                $current?->update(['is_current' => false]);
 
                 $inserted = $slugModel->newQuery()->insertOrIgnore([
                     'sluggable_type' => $this->getMorphClass(),
@@ -795,24 +816,23 @@ trait HasPolyslug
                 ]);
 
                 if ($inserted === 0) {
-                    $current?->update(['is_current' => true]);
+                    if ($current !== null) {
+                        $slugModel->newQuery()->whereKey($current->getKey())->update(['is_current' => true]);
+                    }
 
                     // What this attempt retired stays retired, and that is not an oversight
-                    // beside the restore above — it is the only correct answer here.
+                    // beside the restore above.
                     //
-                    // This branch is reached because the insert lost a race, and under
-                    // reclaimActive the only thing that can beat it is another writer committing
-                    // this exact name. So by the time we get here somebody else holds it.
-                    // Re-asserting the retired claim would collide with current_unique exactly
-                    // as our insert just did, and throw out of a transaction this write never
-                    // rolls back.
+                    // This branch is reached because the insert lost a race. With an own row
+                    // demoted above, what can beat it under reclaimActive is another writer
+                    // committing this exact name. Re-asserting the retired claim would collide
+                    // with current_unique exactly as our insert just did, and throw out of a
+                    // transaction this write never rolls back. The rival owns the name, and the
+                    // next attempt takes it from them.
                     //
-                    // Nothing is left ownerless either, which is the property the restore would
-                    // have been protecting: the rival owns the name, and the next attempt takes
-                    // it from them the same way this one took it from the previous owner. An
-                    // earlier version restored the rows conditionally, guarded by "unless a rival
-                    // holds it" — the guard was always true, so the restore was a line no run
-                    // could reach.
+                    // Without an own current row the winner can also be another writer of this
+                    // record that gave it its first one. Then nobody holds the name until a
+                    // later attempt takes it.
                     $displaced = [];
                 }
 
@@ -886,19 +906,27 @@ trait HasPolyslug
 
     /**
      * Retire every other record's current row for this exact name, and hand the rows back so
-     * the caller can restore them if its own insert then loses a race.
+     * the caller can announce the takeover once its insert has landed.
      *
      * Scoped exactly like the uniqueness probe it complements — same type, locale, scope,
      * enforce_unique and case-folded slug — because the rows it must clear are precisely the
      * rows the current_unique index would otherwise refuse the insert over. A wider net would
      * retire a name nobody was competing for.
      *
+     * $retry reads them through RetryRead, for an attempt that follows a lost one.
+     *
      * @return list<PolyslugSlug>
      */
-    private function polyslugRetireCurrentHolders(string $slug, string $locale, string $scope): array
+    private function polyslugRetireCurrentHolders(string $slug, string $locale, string $scope, bool $retry): array
     {
+        $holders = $this->polyslugRivalHolders($slug, $locale, $scope);
+
+        if ($retry) {
+            RetryRead::prepare($holders->getQuery());
+        }
+
         /** @var list<PolyslugSlug> $rows */
-        $rows = $this->polyslugRivalHolders($slug, $locale, $scope)->get()->all();
+        $rows = $holders->get()->all();
 
         foreach ($rows as $row) {
             $row->update(['is_current' => false]);
@@ -1861,8 +1889,11 @@ trait HasPolyslug
      * re-asks inside its retry loop precisely because a concurrent writer may have moved the
      * row since the previous attempt. Answering that from a cached collection would make the
      * retry loop consult the same stale row forever.
+     *
+     * `$retry` reads through RetryRead, for an attempt that follows a lost one. It has no
+     * say over the loaded relation, so a caller that needs it asks with `$fresh` as well.
      */
-    private function currentSlugRow(?string $locale = null, bool $fresh = false): ?PolyslugSlug
+    private function currentSlugRow(?string $locale = null, bool $fresh = false, bool $retry = false): ?PolyslugSlug
     {
         $locale ??= $this->polyslugLocale();
 
@@ -1874,11 +1905,16 @@ trait HasPolyslug
             return $this->currentSlugsInMemory($locale)->sortByDesc('id')->first();
         }
 
-        return $this->slugs()
+        $query = $this->slugs()
             ->where('locale', $locale)
             ->where('is_current', true)
-            ->orderByDesc('id')
-            ->first();
+            ->orderByDesc('id');
+
+        if ($retry) {
+            RetryRead::prepare($query->getBaseQuery());
+        }
+
+        return $query->first();
     }
 
     /**

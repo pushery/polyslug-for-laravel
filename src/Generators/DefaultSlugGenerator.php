@@ -13,6 +13,7 @@ use Polyslug\Exceptions\CouldNotGenerateSlug;
 use Polyslug\Models\PolyslugSlug;
 use Polyslug\PolyslugConfig;
 use Polyslug\Support\ReservedWords;
+use Polyslug\Support\RetryRead;
 use Polyslug\Support\SlugRequest;
 
 final class DefaultSlugGenerator implements SlugGenerator
@@ -315,6 +316,12 @@ final class DefaultSlugGenerator implements SlugGenerator
 
         if ($request->exceptId !== null) {
             $query->where('sluggable_id', '!=', $request->exceptId);
+        }
+
+        // After a lost attempt the rival's name may be missing from a replica, and inside a
+        // transaction on MySQL from a plain read, which shows what the first read saw.
+        if ($request->retry) {
+            RetryRead::prepare($query->getQuery());
         }
 
         $taken = [];
