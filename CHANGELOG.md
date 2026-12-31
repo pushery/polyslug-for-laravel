@@ -4,6 +4,22 @@ All notable changes to `pushery/polyslug-for-laravel` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.36.0] - 2026-12-31
+
+### ✨ Added
+
+- **`SlugRequest::$retry` tells a generator that the attempt follows one that lost a race.** A custom generator that looks candidates up in the store reads them from the primary then, with `useWritePdo()`, and inside a transaction adds `lockForUpdate()`, as `DefaultSlugGenerator` does. `withSource()` hands it on, and the default is `false`.
+
+### 🔧 Changed
+
+- **The row a rename supersedes is written by a query, so its model events no longer fire.** `updating`, `updated`, `saving` and `saved` of the slug model stay silent for the record's own row when it is demoted and when a lost attempt restores it. The holder `reclaimActive` takes a name from still fires them. Polyslug's own events are the same as before.
+
+### 🐛 Fixed
+
+- **Two requests that rename the same record at the same moment both succeed.** The second one failed on the unique index `polyslug_slugs_one_current`, and the exception reached the application. It now sees that the row it read is no longer the current one, reads again and makes a new attempt.
+- **On MySQL, a rename inside a transaction finds a name that was taken since the transaction's first read.** Each new attempt read the rows as the transaction had first seen them, chose the same name again and ended in `CouldNotWriteSlug`. Every attempt after the first now reads with a row lock and picks the next free suffix.
+- **With a read replica, a rename that lost a race reads from the primary.** Outside a transaction, each new attempt asked the replica again, which can lag behind the write that beat it.
+
 ## [0.35.1] - 2026-12-30
 
 ### 🐛 Fixed
@@ -1338,7 +1354,8 @@ leak-safe encoded IDs, self-healing canonical redirects, per-locale slugs + href
 - `Polyslug::isValidSlug()` now rejects slugs containing a trailing newline.
 - `RawIdEncoder` rejects non-canonical leading-zero tokens (e.g. `007`), so each record has a single canonical URL — consistent with `SqidsEncoder`.
 
-[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.35.1...HEAD
+[Unreleased]: https://github.com/pushery/polyslug-for-laravel/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/pushery/polyslug-for-laravel/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/pushery/polyslug-for-laravel/compare/v0.34.0...v0.34.1
